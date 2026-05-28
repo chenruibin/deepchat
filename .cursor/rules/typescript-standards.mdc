@@ -1,0 +1,129 @@
+---
+description: 通用 TypeScript 团队规范（全局生效）
+alwaysApply: true
+---
+# TypeScript 团队规范
+
+适用于所有 TypeScript 代码（`.ts` / `.tsx` / `.vue` 中的 `<script lang="ts">`）。
+目标：类型安全、可读性强、可维护、避免常见陷阱。
+
+## 1. 类型安全
+
+- 禁止使用 `any`；不确定类型时用 `unknown` 并显式收窄
+- 公开 API（导出函数/方法）必须显式标注**参数类型**与**返回类型**
+- 优先使用类型推断；仅当推断不准确或对外暴露时才显式标注
+- 使用类型断言时优先 `as Foo`，禁止 `<Foo>` 写法（避免与 JSX 冲突）
+- 不允许使用 `// @ts-ignore`，必须改为 `// @ts-expect-error: 原因`
+
+```ts
+// ❌ BAD
+function parse(data: any) {
+  return data.value
+}
+
+// ✅ GOOD
+function parse(data: unknown): string {
+  if (typeof data === 'object' && data !== null && 'value' in data) {
+    return String((data as { value: unknown }).value)
+  }
+  throw new Error('Invalid data shape')
+}
+```
+
+## 2. 严格空值处理
+
+- 启用 `strictNullChecks`，禁止用 `!` 非空断言绕过类型检查
+- 可选值优先使用可选链 `?.` 和空值合并 `??`
+- 不要用 `||` 处理默认值（会误判 `0`、`''`、`false`）
+
+```ts
+// ❌ BAD
+const name = user!.profile.name || 'Guest'
+
+// ✅ GOOD
+const name = user?.profile?.name ?? 'Guest'
+```
+
+## 3. 类型定义
+
+- 对象结构优先用 `interface`，联合/工具类型用 `type`
+- 共享类型放到 `types/` 或就近的 `*.types.ts`，不要在业务文件内重复定义
+- 避免大量 `Partial<>` / `Required<>` 嵌套，超过 2 层就重新设计类型
+
+```ts
+interface User {
+  id: string
+  name: string
+  email?: string
+}
+
+type UserRole = 'admin' | 'editor' | 'viewer'
+```
+
+## 4. 不可变与函数式
+
+- 函数参数视为只读，不要原地修改入参（用 `readonly` / `ReadonlyArray<T>`）
+- 优先 `const`，避免 `let`；禁止 `var`
+- 数据变换优先用 `map` / `filter` / `reduce`，避免 `forEach` + 外部累加
+
+## 5. 异步代码
+
+- 所有 `Promise` 必须被 `await` 或显式 `.catch()`；禁止悬空 Promise
+- 异步函数必须能被调用方感知错误：要么 `throw`，要么返回结果包装类型
+- 不要在循环里串行 `await` 可以并行的任务，使用 `Promise.all`
+
+```ts
+// ❌ BAD
+for (const id of ids) {
+  await fetchOne(id)
+}
+
+// ✅ GOOD
+await Promise.all(ids.map(fetchOne))
+```
+
+## 6. 错误处理
+
+- 详细规则见 `error-logging.mdc`
+- `catch` 中的 error 类型为 `unknown`，使用前必须收窄
+- 禁止空 `catch {}`，至少要记录日志或重新抛出
+
+```ts
+try {
+  await save()
+} catch (err) {
+  if (err instanceof Error) logger.error(err.message, { err })
+  throw err
+}
+```
+
+## 7. 命名规范
+
+- 文件：`kebab-case.ts`（组件文件可用 `PascalCase.vue`）
+- 类型/接口/类：`PascalCase`
+- 变量/函数：`camelCase`
+- 常量：`UPPER_SNAKE_CASE`
+- 布尔值用 `is` / `has` / `can` / `should` 前缀
+
+## 8. 导入导出
+
+- 优先具名导出，避免 `export default`（除框架/工具强制要求）
+- 路径别名（如 `@/`）优先于长相对路径 `../../../`
+- 仅类型导入用 `import type`，避免运行时副作用
+- 导入顺序：**外部库 → 内部别名 → 相对路径 → 类型**，组间空行
+
+```ts
+import { ref } from 'vue'
+
+import { useUserStore } from '@/stores/user'
+
+import { formatDate } from './utils'
+
+import type { User } from '@/types'
+```
+
+## 9. 注释与文档
+
+- 公开函数/类用 JSDoc 说明用途、参数、返回值、可能抛出的错误
+- 注释解释**为什么**，不解释**做什么**（代码本身要清晰）
+- 临时妥协标注 `// TODO(name): 说明` 或 `// FIXME: 说明`
